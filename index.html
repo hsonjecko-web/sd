@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>تسجيل الدخول</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .debug-log { 
+      background: #1e1e1e; color: #0f0; padding: 10px; 
+      border-radius: 8px; font-family: monospace; font-size: 11px;
+      margin-top: 15px; max-height: 150px; overflow-y: auto;
+      display: none;
+    }
+    .show-debug .debug-log { display: block; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="login-card">
+      <h1>👋 إنشاء حساب</h1>
+      
+      <form id="registerForm">
+        <div class="input-group">
+          <label>الاسم الكامل</label>
+          <input type="text" id="fullName" required placeholder="أحمد محمد">
+        </div>
+        <div class="input-group">
+          <label>اسم المستخدم</label>
+          <input type="text" id="username" required placeholder="ahmed123">
+        </div>
+        <div class="input-group">
+          <label>رقم الهاتف</label>
+          <input type="tel" id="phone" required placeholder="0512345678">
+        </div>
+        <div class="input-group">
+          <label>كلمة المرور</label>
+          <input type="password" id="password" required minlength="6">
+        </div>
+        
+        <button type="submit" class="btn-primary" id="submitBtn">✨ إنشاء حساب</button>
+      </form>
+      
+      <p id="errorMsg" class="error"></p>
+      <p id="successMsg" class="success"></p>
+      
+      <!-- زر إظهار السجل للتصحيح -->
+      <button id="toggleDebug" style="margin-top:10px;font-size:11px;background:#333;color:#fff;border:none;padding:5px 10px;border-radius:5px;cursor:pointer;">🐛 إظهار السجل</button>
+      <div class="debug-log" id="debugLog"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { 
+      auth, db, 
+      createUserWithEmailAndPassword,
+      collection, setDoc, doc, serverTimestamp
+    } from './firebase-config.js';
+    
+    // دالة مساعدة للتسجيل في الكونسول والواجهة
+    function log(msg, type = 'info') {
+      console.log(`[${new Date().toLocaleTimeString()}] ${msg}`);
+      const logEl = document.getElementById('debugLog');
+      const colors = { info: '#0f0', error: '#f66', success: '#6f6' };
+      logEl.innerHTML += `<div style="color:${colors[type]}">► ${msg}</div>`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+    
+    document.getElementById('toggleDebug').onclick = () => {
+      document.body.classList.toggle('show-debug');
+    };
+    
+    const form = document.getElementById('registerForm');
+    const submitBtn = document.getElementById('submitBtn');
+    
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'جاري المعالجة...';
+      
+      const fullName = document.getElementById('fullName').value.trim();
+      const username = document.getElementById('username').value.trim();
+      const phone = document.getElementById('phone').value.trim();
+      const password = document.getElementById('password').value;
+      
+      log(`📝 بيانات الإدخال: ${fullName}, @${username}, ${phone}`);
+      
+      try {
+        // 1️⃣ إنشاء حساب Firebase Auth
+        log('🔐 جاري إنشاء حساب Firebase Auth...');
+        const tempEmail = `${username}@temp-chat.app`;
+        const userCredential = await createUserWithEmailAndPassword(auth, tempEmail, password);
+        const user = userCredential.user;
+        log(`✅ تم إنشاء الحساب - UID: ${user.uid}`);
+        
+        // 2️⃣ حفظ البيانات في Firestore
+        log('🗄️ جاري حفظ البيانات في Firestore...');
+        await setDoc(doc(db, "users", user.uid), {
+          uid: user.uid,
+          fullName: fullName,
+          username: username,
+          phone: phone,
+          password: password, // تخزين كلمة المرور
+          email: tempEmail,
+          role: "user",
+          createdAt: serverTimestamp(),
+          lastLogin: serverTimestamp(),
+          isActive: true
+        });
+        log('✅ تم حفظ بيانات المستخدم مع كلمة المرور');
+        
+        // 3️⃣ حفظ الجلسة في localStorage
+        const userData = {
+          uid: user.uid,
+          fullName: fullName,
+          username: username,
+          phone: phone,
+          role: 'user'
+        };
+        localStorage.setItem('user', JSON.stringify(userData));
+        log(`💾 تم حفظ الجلسة: ${JSON.stringify(userData)}`);
+        
+        // 4️⃣ التوجيه للداشبورد
+        log('🔄 جاري التوجيه إلى dashboard.html...');
+        document.getElementById('successMsg').textContent = '✅ نجاح! جاري التوجيه...';
+        
+        // تأخير بسيط لضمان اكتمال العمليات
+        setTimeout(() => {
+          window.location.href = 'dashboard.html';
+        }, 1000);
+        
+      } catch (error) {
+        log(`❌ خطأ: ${error.code} - ${error.message}`, 'error');
+        console.error('Full error:', error);
+        
+        let msg = error.message;
+        if (error.code === 'auth/email-already-in-use') msg = '❌ الحساب موجود مسبقاً';
+        if (error.code === 'auth/weak-password') msg = '❌ كلمة المرور ضعيفة (6 أحرف+)';
+        if (error.code === 'permission-denied') msg = '❌ خطأ صلاحيات Firestore - راجع القواعد';
+        
+        document.getElementById('errorMsg').textContent = msg;
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = '✨ إنشاء حساب';
+      }
+    });
+  </script>
+</body>
+</html>

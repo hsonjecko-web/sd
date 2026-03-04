@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>لوحة المستخدم</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Debug Panel -->
+  <div id="debugPanel" style="background:#1e1e1e;color:#0f0;padding:10px;font-family:monospace;font-size:11px;display:none;position:fixed;bottom:0;left:0;right:0;max-height:200px;overflow-y:auto;z-index:9999;">
+    <div style="display:flex;justify-content:space-between;cursor:pointer" onclick="this.parentElement.style.display='none'">
+      <span>🐛 Debug Log</span><span>✕ إغلاق</span>
+    </div>
+    <div id="debugLog"></div>
+  </div>
+  <button onclick="document.getElementById('debugPanel').style.display='block'" style="position:fixed;bottom:10px;left:10px;z-index:10000;background:#333;color:#fff;border:none;padding:5px 10px;border-radius:5px;font-size:11px;">🐛 Debug</button>
+
+  <header class="app-header">
+    <div class="user-info">
+      <div class="avatar" id="userAvatar">👤</div>
+      <div>
+        <h3 id="userName">جاري التحميل...</h3>
+        <small id="userPhone">...</small>
+        <small id="userUsername" class="username-tag">@...</small>
+      </div>
+    </div>
+    <button id="logoutBtn" class="btn-icon">🚪</button>
+  </header>
+
+  <!-- بطاقة بيانات المستخدم -->
+  <div class="user-profile-card">
+    <h3>📋 بياناتي الشخصية</h3>
+    <div class="profile-details">
+      <div class="detail-item"><span class="label">الاسم:</span><span class="value" id="profileName">-</span></div>
+      <div class="detail-item"><span class="label">اسم المستخدم:</span><span class="value" id="profileUsername">-</span></div>
+      <div class="detail-item"><span class="label">الهاتف:</span><span class="value" id="profilePhone">-</span></div>
+      <div class="detail-item"><span class="label">الدور:</span><span class="value" id="profileRole">-</span></div>
+    </div>
+  </div>
+
+  <!-- الأزرار -->
+  <div class="action-buttons">
+    <button id="notificationsBtn" class="action-btn">🔔 الإشعارات <span class="badge" id="notifCount">0</span></button>
+    <button id="supportBtn" class="action-btn">💬 الدعم</button>
+    <button id="groupChatBtn" class="action-btn">👥 المجموعة</button>
+    <button id="adminChatBtn" class="action-btn">📩 联系 الإدارة</button>
+  </div>
+
+  <!-- الأقسام -->
+  <div id="notificationsPanel" class="panel hidden">
+    <h3>🔔 الإشعارات</h3>
+    <div id="notificationsList" class="notifications-list"></div>
+  </div>
+
+  <div id="supportPanel" class="panel hidden">
+    <h3>💬 الدعم الفني</h3>
+    <div id="supportMessages" class="chat-box"></div>
+    <div class="chat-input">
+      <input type="text" id="supportInput" placeholder="اكتب رسالتك...">
+      <button id="sendSupportBtn">إرسال</button>
+    </div>
+  </div>
+
+  <div id="groupChatPanel" class="panel hidden">
+    <h3>👥 الدردشة الجماعية</h3>
+    <div id="groupMessages" class="chat-box"></div>
+    <div class="chat-input">
+      <input type="text" id="groupInput" placeholder="اكتب رسالة...">
+      <button id="sendGroupBtn">إرسال</button>
+    </div>
+  </div>
+
+  <!-- 联系 الإدارة -->
+  <div id="adminChatPanel" class="panel hidden">
+    <h3>📩 联系 الإدارة</h3>
+    <div id="adminChatMessages" class="chat-box"></div>
+    <div class="chat-input">
+      <input type="text" id="adminChatInput" placeholder="اكتب رسالة للإدارة...">
+      <button id="sendAdminChatBtn">إرسال</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import { 
+      auth, db, signOut,
+      collection, addDoc, query, where, onSnapshot, 
+      orderBy, serverTimestamp, doc, getDoc
+    } from './firebase-config.js';
+    
+    // دالة تسجيل التصحيح
+    function dlog(msg, type='info') {
+      console.log(`[Dashboard] ${msg}`);
+      const log = document.getElementById('debugLog');
+      if(log) log.innerHTML += `<div style="color:${type==='error'?'#f66':'#0f0'}">► ${msg}</div>`;
+    }
+    
+    // 🔐 التحقق من الجلسة
+    const storedUser = localStorage.getItem('user');
+    dlog(`📦 localStorage user: ${storedUser}`);
+    
+    let currentUser = null;
+    try {
+      currentUser = storedUser ? JSON.parse(storedUser) : null;
+    } catch(e) {
+      dlog(`❌ خطأ في تحليل JSON: ${e.message}`, 'error');
+    }
+    
+    if (!currentUser?.uid) {
+      dlog('❌ لا يوجد جلسة صالحة - إعادة التوجيه لـ index.html', 'error');
+      // تأخير لإعطاء فرصة لرؤية الخطأ في التصحيح
+      setTimeout(() => {
+        window.location.href = 'index.html';
+      }, 2000);
+    }
+    
+    dlog(`✅ المستخدم الحالي: ${currentUser?.username} (UID: ${currentUser?.uid})`);
+    
+    // 📊 تحميل وعرض بيانات المستخدم
+    async function loadUserProfile() {
+      try {
+        dlog('🔄 جاري تحميل بيانات المستخدم من Firestore...');
+        
+        const userRef = doc(db, "users", currentUser.uid);
+        const userSnap = await getDoc(userRef);
+        
+        if (!userSnap.exists()) {
+          dlog('❌ وثيقة المستخدم غير موجودة في Firestore!', 'error');
+          document.getElementById('userName').textContent = '❌ بيانات غير موجودة';
+          return;
+        }
+        
+        const data = userSnap.data();
+        dlog(`✅ تم تحميل البيانات: ${JSON.stringify(data)}`);
+        
+        // تحديث الواجهة
+        document.getElementById('userName').textContent = data.fullName || currentUser.fullName;
+        document.getElementById('userPhone').textContent = data.phone || currentUser.phone;
+        document.getElementById('userUsername').textContent = '@' + (data.username || currentUser.username);
+        
+        document.getElementById('profileName').textContent = data.fullName || '-';
+        document.getElementById('profileUsername').textContent = '@' + (data.username || '-');
+        document.getElementById('profilePhone').textContent = data.phone || '-';
+        document.getElementById('profileRole').textContent = data.role || 'user';
+        
+        // تحديث localStorage ببيانات حديثة
+        localStorage.setItem('user', JSON.stringify({
+          uid: currentUser.uid,
+          fullName: data.fullName,
+          username: data.username,
+          phone: data.phone,
+          role: data.role || 'user'
+        }));
+        
+        dlog('✅ تم تحديث الواجهة و localStorage');
+        
+      } catch (error) {
+        dlog(`❌ خطأ في loadUserProfile: ${error.code} - ${error.message}`, 'error');
+        document.getElementById('userName').textContent = '❌ خطأ في التحميل';
+        
+        // عرض تفاصيل الخطأ للمساعدة في التصحيح
+        if (error.code === 'permission-denied') {
+          document.getElementById('errorMsg')?.innerHTML = `
+            <small style="color:#e74c3c">
+              🔐 خطأ صلاحيات! تأكد من قواعد Firestore:<br>
+              rules_version = '2';<br>
+              service cloud.firestore { match /databases/{database}/documents {<br>
+                match /users/{userId} { allow read, write: if true; }<br>
+              }}
+            </small>
+          `;
+        }
+      }
+    }
+    
+    // تشغيل تحميل البروفايل
+    loadUserProfile();
+    
+    // 🚪 تسجيل الخروج
+    document.getElementById('logoutBtn').onclick = async () => {
+      dlog('🚪 تسجيل الخروج...');
+      try {
+        await signOut(auth);
+        localStorage.removeItem('user');
+        window.location.href = 'index.html';
+      } catch (e) {
+        dlog(`❌ خطأ في logout: ${e.message}`, 'error');
+      }
+    };
+    
+    // 🔄 تبديل الأقسام
+    const panels = ['notificationsPanel', 'supportPanel', 'groupChatPanel', 'adminChatPanel'];
+    function togglePanel(panelId) {
+      dlog('📌 فتح القسم: ' + panelId);
+      panels.forEach(id => {
+        document.getElementById(id).classList.toggle('hidden', id !== panelId);
+      });
+      if (panelId === 'notificationsPanel') {
+        dlog('🔔 جاري تحميل الإشعارات...');
+        loadNotifications();
+      }
+      if (panelId === 'adminChatPanel') {
+        dlog('📩 جاري تحميل المحادثة مع الإدارة...');
+        loadAdminChat();
+      }
+    }
+    
+    document.getElementById('notificationsBtn').onclick = () => {
+      dlog('👆 تم الضغط على زر الإشعارات');
+      togglePanel('notificationsPanel');
+    };
+    document.getElementById('supportBtn').onclick = () => {
+      dlog('👆 تم الضغط على زر الدعم');
+      togglePanel('supportPanel');
+    };
+    document.getElementById('groupChatBtn').onclick = () => {
+      dlog('👆 تم الضغط على زر المجموعة');
+      togglePanel('groupChatPanel');
+    };
+    document.getElementById('adminChatBtn').onclick = () => {
+      dlog('👆 تم الضغط على زر الإدارة');
+      togglePanel('adminChatPanel');
+    };
+    
+    // 🔔 تحميل الإشعارات
+    function loadNotifications() {
+      dlog('🔔 جاري تحميل الإشعارات...');
+      
+      // جلب جميع الإشعارات وتصفيتها على جانب العميل
+      const q = query(
+        collection(db, "notifications"),
+        orderBy("createdAt", "desc")
+      );
+      
+      onSnapshot(q, (snapshot) => {
+        dlog(`📬 عدد الإشعارات المستلمة: ${snapshot.size}`);
+        const list = document.getElementById('notificationsList');
+        const badge = document.getElementById('notifCount');
+        
+        if (snapshot.empty) {
+          list.innerHTML = '<p class="empty-msg">✨ لا توجد إشعارات</p>';
+          badge.textContent = '0';
+          return;
+        }
+        
+        // تصفية الإشعارات للجهة الحالية
+        const userNotifications = [];
+        snapshot.forEach(docSnap => {
+          const notif = docSnap.data();
+          // التحقق إذا كان الإشعار موجه للمستخدم الحالي أو للجميع
+          if (notif.targetUid === currentUser.uid || 
+              notif.targetUid === 'all' || 
+              notif.targetUid === 'users' ||
+              !notif.targetUid) {
+            userNotifications.push({ id: docSnap.id, ...notif });
+          }
+        });
+        
+        badge.textContent = userNotifications.length;
+        
+        if (userNotifications.length === 0) {
+          list.innerHTML = '<p class="empty-msg">✨ لا توجد إشعارات</p>';
+          return;
+        }
+        
+        list.innerHTML = '';
+        
+        userNotifications.forEach(notif => {
+          const time = notif.createdAt?.toDate?.() || new Date();
+          list.innerHTML += `
+            <div class="notification-item">
+              <strong>📢 ${notif.title || 'إشعار'}</strong>
+              <p>${notif.message || ''}</p>
+              <small>${time.toLocaleTimeString('ar-SA')}</small>
+            </div>
+          `;
+        });
+      }, (err) => {
+        dlog(`❌ خطأ في onSnapshot للإشعارات: ${err.message}`, 'error');
+      });
+    }
+    
+    // 💬 إرسال رسالة دعم
+    document.getElementById('sendSupportBtn').onclick = async () => {
+      const input = document.getElementById('supportInput');
+      const message = input.value.trim();
+      if (!message) return;
+      
+      try {
+        await addDoc(collection(db, "supportMessages"), {
+          userId: currentUser.uid,
+          userName: currentUser.fullName,
+          message: message,
+          reply: null,
+          status: "pending",
+          createdAt: serverTimestamp()
+        });
+        input.value = '';
+        dlog('✅ تم إرسال رسالة الدعم');
+      } catch (e) {
+        dlog(`❌ فشل إرسال الدعم: ${e.message}`, 'error');
+        alert('❌ فشل الإرسال: ' + e.message);
+      }
+    };
+    
+    // عرض رسائل الدعم
+    function loadSupportMessages() {
+      const q = query(
+        collection(db, "supportMessages"),
+        where("userId", "==", currentUser.uid),
+        orderBy("createdAt", "asc")
+      );
+      
+      onSnapshot(q, (snapshot) => {
+        const box = document.getElementById('supportMessages');
+        box.innerHTML = '';
+        snapshot.forEach(docSnap => {
+          const msg = docSnap.data();
+          box.innerHTML += `
+            <div class="message user-msg">
+              <p><strong>أنت:</strong> ${msg.message}</p>
+              ${msg.reply ? `<p class="reply"><strong>الدعم:</strong> ${msg.reply}</p>` : ''}
+            </div>
+          `;
+        });
+        box.scrollTop = box.scrollHeight;
+      });
+    }
+    
+    // 👥 الدردشة الجماعية
+    document.getElementById('sendGroupBtn').onclick = async () => {
+      const input = document.getElementById('groupInput');
+      const message = input.value.trim();
+      if (!message) return;
+      
+      await addDoc(collection(db, "groupChat"), {
+        userId: currentUser.uid,
+        userName: currentUser.username,
+        message: message,
+        createdAt: serverTimestamp()
+      });
+      input.value = '';
+    };
+    
+    function loadGroupChat() {
+      const q = query(collection(db, "groupChat"), orderBy("createdAt", "asc"));
+      onSnapshot(q, (snapshot) => {
+        const box = document.getElementById('groupMessages');
+        box.innerHTML = '';
+        snapshot.forEach(docSnap => {
+          const msg = docSnap.data();
+          const isMe = msg.userId === currentUser.uid;
+          box.innerHTML += `
+            <div class="message ${isMe ? 'my-message' : ''}">
+              <small>${msg.userName}</small>
+              <p>${msg.message}</p>
+            </div>
+          `;
+        });
+        box.scrollTop = box.scrollHeight;
+      });
+    }
+    
+    // تشغيل الميزات عند تحميل الصفحة
+    loadSupportMessages();
+    loadGroupChat();
+    
+    // تحميل الإشعارات تلقائياً عند الدخول
+    loadNotifications();
+    
+    // 📩 المحادثة مع الأدمن - إرسال رسالة
+    document.getElementById('sendAdminChatBtn').onclick = async () => {
+      const input = document.getElementById('adminChatInput');
+      const message = input.value.trim();
+      if (!message) return;
+      
+      try {
+        // إرسال رسالة للأدمن عبر collection جديدة
+        await addDoc(collection(db, "adminChat"), {
+          userId: currentUser.uid,
+          userName: currentUser.fullName,
+          userMessage: message,
+          adminReply: null,
+          status: "pending",
+          createdAt: serverTimestamp()
+        });
+        input.value = '';
+        dlog('✅ تم إرسال رسالة للإدارة');
+        alert('✅ تم إرسال رسالتك للإدارة، ستreceive الرد قريباً!');
+      } catch (e) {
+        dlog(`❌ فشل إرسال الرسالة: ${e.message}`, 'error');
+        alert('❌ فشل الإرسال: ' + e.message);
+      }
+    };
+    
+    // تحميل المحادثة مع الأدمن
+    function loadAdminChat() {
+      const q = query(
+        collection(db, "adminChat"),
+        where("userId", "==", currentUser.uid),
+        orderBy("createdAt", "asc")
+      );
+      
+      onSnapshot(q, (snapshot) => {
+        const box = document.getElementById('adminChatMessages');
+        if (snapshot.empty) {
+          box.innerHTML = '<p class="empty-msg">✨ لم ترسل أي رسائل بعد. اضغط "إرسال" للتواصل مع الإدارة</p>';
+          return;
+        }
+        
+        box.innerHTML = '';
+        snapshot.forEach(docSnap => {
+          const msg = docSnap.data();
+          // رسالة المستخدم
+          let html = `
+            <div class="message my-message">
+              <small>${msg.userName}</small>
+              <p>${msg.userMessage}</p>
+            </div>
+          `;
+          // رد الأدمن إن وجد
+          if (msg.adminReply) {
+            html += `
+              <div class="message user-msg">
+                <small>الإدارة</small>
+                <p>${msg.adminReply}</p>
+              </div>
+            `;
+          }
+          box.innerHTML += html;
+        });
+        box.scrollTop = box.scrollHeight;
+      }, (err) => {
+        dlog(`❌ خطأ في تحميل المحادثة: ${err.message}`, 'error');
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>لوحة التحكم</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="admin-header">
+    <h1>⚙️ لوحة الإدارة</h1>
+    <div class="admin-info">
+      <span id="adminName">المشرف</span>
+      <button id="logoutBtn" class="btn-icon">🚪</button>
+    </div>
+  </header>
+
+  <!-- التبويبات -->
+  <div class="admin-tabs">
+    <button class="tab-btn active" data-tab="users">👥 المستخدمين</button>
+    <button class="tab-btn" data-tab="sendNotif">🔔 إرسال إشعار</button>
+    <button class="tab-btn" data-tab="support">💬 رسائل الدعم</button>
+    <button class="tab-btn" data-tab="adminChat">📩 联系 المستخدمين</button>
+    <button class="tab-btn" data-tab="stats">📊 الإحصائيات</button>
+  </div>
+
+  <!-- 👥 قسم المستخدمين -->
+  <div id="usersTab" class="admin-panel">
+    <div class="search-box">
+      <input type="text" id="searchUser" placeholder="🔍 بحث بالاسم أو الهاتف...">
+    </div>
+    <div class="table-container">
+      <table id="usersTable">
+        <thead>
+          <tr>
+            <th>المستخدم</th>
+            <th>الاسم</th>
+            <th>الهاتف</th>
+            <th>كلمة المرور</th>
+            <th>الدور</th>
+            <th>تاريخ التسجيل</th>
+            <th>إجراءات</th>
+          </tr>
+        </thead>
+        <tbody id="usersTableBody">
+          <tr><td colspan="7">جاري التحميل...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 🔔 قسم إرسال الإشعارات -->
+  <div id="sendNotifTab" class="admin-panel hidden">
+    <form id="notifForm" class="admin-form">
+      <div class="form-group">
+        <label>🎯 المستهدفون</label>
+        <select id="notifTarget" required>
+          <option value="all">🌍 جميع المستخدمين</option>
+          <option value="users">👥 المستخدمين العاديين فقط</option>
+          <option value="custom">🔍 مستخدم محدد...</option>
+        </select>
+      </div>
+      
+      <div id="customUserSelect" class="form-group hidden">
+        <label>اختر مستخدماً</label>
+        <select id="selectedUserUid">
+          <option value="">-- اختر --</option>
+        </select>
+      </div>
+      
+      <div class="form-group">
+        <label>📝 عنوان الإشعار</label>
+        <input type="text" id="notifTitle" required placeholder="مثال: تحديث جديد!" maxlength="50">
+      </div>
+      
+      <div class="form-group">
+        <label>💬 محتوى الإشعار</label>
+        <textarea id="notifMessage" required rows="4" placeholder="اكتب تفاصيل الإشعار..." maxlength="200"></textarea>
+        <small id="charCount">0/200</small>
+      </div>
+      
+      <button type="submit" class="btn-primary">📤 إرسال الإشعار الآن</button>
+      <p id="notifStatus" class="status-msg"></p>
+    </form>
+  </div>
+
+  <!-- 💬 قسم رسائل الدعم -->
+  <div id="supportTab" class="admin-panel hidden">
+    <div class="search-box">
+      <input type="text" id="searchSupport" placeholder="🔍 بحث في الرسائل...">
+    </div>
+    <div id="supportList" class="support-list">
+      <p class="empty-msg">جاري تحميل الرسائل...</p>
+    </div>
+  </div>
+
+  <!-- 📩 قسم المحادثة مع المستخدمين -->
+  <div id="adminChatTab" class="admin-panel hidden">
+    <div class="search-box">
+      <input type="text" id="searchAdminChat" placeholder="🔍 بحث في المحادثات...">
+    </div>
+    <div id="adminChatList" class="support-list">
+      <p class="empty-msg">جاري تحميل المحادثات...</p>
+    </div>
+  </div>
+
+  <!-- 📊 قسم الإحصائيات -->
+  <div id="statsTab" class="admin-panel hidden">
+    <div class="stats-grid">
+      <div class="stat-card">
+        <h3>👥 إجمالي المستخدمين</h3>
+        <p class="stat-number" id="totalUsers">0</p>
+      </div>
+      <div class="stat-card">
+        <h3>🔔 إشعارات مرسلة</h3>
+        <p class="stat-number" id="totalNotifs">0</p>
+      </div>
+      <div class="stat-card">
+        <h3>💬 رسائل الدعم</h3>
+        <p class="stat-number" id="totalSupport">0</p>
+      </div>
+      <div class="stat-card">
+        <h3>💬 رسائل المجموعة</h3>
+        <p class="stat-number" id="totalChat">0</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { 
+      auth, db, signOut,
+      collection, addDoc, query, where, onSnapshot, 
+      orderBy, serverTimestamp, doc, updateDoc, getDocs, setDoc
+    } from './firebase-config.js';
+    
+    // 🔐 التحقق من صلاحية الأدمن
+    const adminData = JSON.parse(localStorage.getItem('user'));
+    if (!adminData || adminData.role !== 'admin') {
+      // للتجربة: يمكنك إزالة هذا الشرط مؤقتاً
+      // alert('❌ غير مصرح لك');
+      // window.location.href = 'index.html';
+    }
+    
+    document.getElementById('adminName').textContent = adminData?.fullName || 'مشرف';
+    
+    // 🚪 تسجيل الخروج
+    document.getElementById('logoutBtn').onclick = async () => {
+      await signOut(auth);
+      localStorage.removeItem('user');
+      window.location.href = 'index.html';
+    };
+    
+    // 🔄 التبديل بين التبويبات
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.admin-panel').forEach(p => p.classList.add('hidden'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.tab + 'Tab').classList.remove('hidden');
+        
+        if (btn.dataset.tab === 'users') loadUsers();
+        if (btn.dataset.tab === 'sendNotif') loadUsersForSelect();
+        if (btn.dataset.tab === 'support') loadSupportForAdmin();
+        if (btn.dataset.tab === 'adminChat') loadAdminChatMessages();
+        if (btn.dataset.tab === 'stats') loadStats();
+      };
+    });
+    
+    // إظهار/إخفاء اختيار مستخدم مخصص
+    document.getElementById('notifTarget').onchange = (e) => {
+      document.getElementById('customUserSelect').classList.toggle('hidden', e.target.value !== 'custom');
+    };
+    
+    // عدّاد الأحرف
+    document.getElementById('notifMessage').oninput = (e) => {
+      document.getElementById('charCount').textContent = `${e.target.value.length}/200`;
+    };
+    
+    // 📊 تحميل قائمة المستخدمين (للجدول وللاختيار)
+    let allUsers = [];
+    
+    async function loadUsers() {
+      try {
+        const snapshot = await getDocs(query(collection(db, "users"), orderBy("createdAt", "desc")));
+        const tbody = document.getElementById('usersTableBody');
+        tbody.innerHTML = '';
+        allUsers = [];
+        
+        snapshot.forEach(docSnap => {
+          const user = docSnap.data();
+          if (user.role === 'admin') return; // إخفاء الأدمن
+          allUsers.push({ uid: docSnap.id, ...user });
+          
+          const date = user.createdAt?.toDate?.() || new Date();
+          const userPassword = user.password || '---------';
+          tbody.innerHTML += `
+            <tr>
+              <td><strong>@${user.username}</strong></td>
+              <td>${user.fullName}</td>
+              <td>${user.phone}</td>
+              <td>${userPassword}</td>
+              <td><span class="badge ${user.role}">${user.role}</span></td>
+              <td>${date.toLocaleDateString('ar-SA')}</td>
+              <td>
+                <button class="btn-sm" onclick="sendDirectNotif('${docSnap.id}', '${user.username}')">🔔 إشعار</button>
+              </td>
+            </tr>
+          `;
+        });
+        
+        if (tbody.innerHTML === '') {
+          tbody.innerHTML = '<tr><td colspan="7">لا يوجد مستخدمين</td></tr>';
+        }
+      } catch (e) {
+        console.error('Load users error:', e);
+        document.getElementById('usersTableBody').innerHTML = '<tr><td colspan="7">❌ خطأ في التحميل</td></tr>';
+      }
+    }
+    
+    // تحميل المستخدمين لقائمة الإشعارات
+    async function loadUsersForSelect() {
+      const select = document.getElementById('selectedUserUid');
+      select.innerHTML = '<option value="">-- اختر مستخدماً --</option>';
+      
+      allUsers.forEach(user => {
+        select.innerHTML += `<option value="${user.uid}">@${user.username} - ${user.fullName}</option>`;
+      });
+    }
+    
+    // 🔔 إرسال إشعار
+    document.getElementById('notifForm').onsubmit = async (e) => {
+      e.preventDefault();
+      
+      const target = document.getElementById('notifTarget').value;
+      const title = document.getElementById('notifTitle').value;
+      const message = document.getElementById('notifMessage').value;
+      const statusEl = document.getElementById('notifStatus');
+      
+      let targetUid = target;
+      if (target === 'custom') {
+        targetUid = document.getElementById('selectedUserUid').value;
+        if (!targetUid) {
+          statusEl.textContent = '❌ اختر مستخدماً أولاً';
+          statusEl.className = 'status-msg error';
+          return;
+        }
+      }
+      
+      try {
+        // إرسال الإشعار لمستخدم واحد
+        if (target === 'custom' && targetUid) {
+          await addDoc(collection(db, "notifications"), {
+            targetUid: targetUid,
+            title: title,
+            message: message,
+            sentBy: adminData?.username || 'admin',
+            sentByName: adminData?.fullName || 'المشرف',
+            createdAt: serverTimestamp(),
+            read: false
+          });
+          statusEl.textContent = '✅ تم إرسال الإشعار للمستخدم المحدد!';
+        } 
+        // إرسال للجميع
+        else if (target === 'all') {
+          // جلب جميع المستخدمين وإرسال لكل واحد
+          const usersSnapshot = await getDocs(collection(db, "users"));
+          for (const userDoc of usersSnapshot.docs) {
+            const userData = userDoc.data();
+            if (userData.role !== 'admin') {
+              await addDoc(collection(db, "notifications"), {
+                targetUid: userDoc.id,
+                title: title,
+                message: message,
+                sentBy: adminData?.username || 'admin',
+                sentByName: adminData?.fullName || 'المشرف',
+                createdAt: serverTimestamp(),
+                read: false
+              });
+            }
+          }
+          statusEl.textContent = `✅ تم إرسال الإشعار لجميع المستخدمين!`;
+        }
+        // إرسال للمستخدمين العاديين
+        else if (target === 'users') {
+          const usersSnapshot = await getDocs(query(collection(db, "users"), where("role", "==", "user")));
+          for (const userDoc of usersSnapshot.docs) {
+            await addDoc(collection(db, "notifications"), {
+              targetUid: userDoc.id,
+              title: title,
+              message: message,
+              sentBy: adminData?.username || 'admin',
+              sentByName: adminData?.fullName || 'المشرف',
+              createdAt: serverTimestamp(),
+              read: false
+            });
+          }
+          statusEl.textContent = `✅ تم إرسال الإشعار للمستخدمين العاديين!`;
+        }
+        
+        statusEl.className = 'status-msg success';
+        e.target.reset();
+        document.getElementById('charCount').textContent = '0/200';
+        
+        // تحديث العداد في الإحصائيات
+        updateStat('totalNotifs');
+        
+      } catch (error) {
+        console.error('Send notif error:', error);
+        statusEl.textContent = '❌ فشل الإرسال: ' + error.message;
+        statusEl.className = 'status-msg error';
+      }
+    };
+    
+    // دالة عالمية لإرسال إشعار مباشر لمستخدم
+    window.sendDirectNotif = async (uid, username) => {
+      const title = prompt('عنوان الإشعار:', 'تنبيه مهم');
+      if (!title) return;
+      
+      const message = prompt('محتوى الإشعار:', '');
+      if (!message) return;
+      
+      try {
+        await addDoc(collection(db, "notifications"), {
+          targetUid: uid,
+          title,
+          message,
+          sentBy: adminData?.username || 'admin',
+          createdAt: serverTimestamp()
+        });
+        alert(`✅ تم إرسال الإشعار إلى @${username}`);
+      } catch (e) {
+        alert('❌ فشل الإرسال: ' + e.message);
+      }
+    };
+    
+    // 💬 عرض رسائل الدعم للأدمن والرد عليها
+    function loadSupportForAdmin() {
+      const q = query(collection(db, "supportMessages"), orderBy("createdAt", "desc"));
+      
+      onSnapshot(q, (snapshot) => {
+        const container = document.getElementById('supportList');
+        
+        if (snapshot.empty) {
+          container.innerHTML = '<p class="empty-msg">✨ لا توجد رسائل دعم جديدة</p>';
+          return;
+        }
+        
+        container.innerHTML = '';
+        snapshot.forEach(docSnap => {
+          const msg = docSnap.data();
+          const time = msg.createdAt?.toDate?.() || new Date();
+          
+          container.innerHTML += `
+            <div class="support-card ${msg.status === 'replied' ? 'replied' : ''}">
+              <div class="support-header">
+                <div>
+                  <strong>${msg.userName}</strong>
+                  <small class="user-phone">📱 ${msg.userPhone}</small>
+                </div>
+                <small class="msg-time">${time.toLocaleString('ar-SA')}</small>
+              </div>
+              <p class="support-message">${msg.message}</p>
+              
+              ${msg.status !== 'replied' ? `
+              <div class="reply-section">
+                <input type="text" id="reply-${docSnap.id}" placeholder="اكتب الرد...">
+                <button class="btn-sm" onclick="sendAdminReply('${docSnap.id}')">رد ✉️</button>
+              </div>` : `
+              <div class="reply-show">
+                <small>✅ تم الرد:</small>
+                <p>${msg.reply}</p>
+              </div>`}
+            </div>
+          `;
+        });
+      });
+    }
+    
+    // دالة عالمية للرد على الدعم
+    window.sendAdminReply = async (msgId) => {
+      const reply = document.getElementById(`reply-${msgId}`).value.trim();
+      if (!reply) {
+        alert('اكتب نص الرد أولاً');
+        return;
+      }
+      
+      try {
+        await updateDoc(doc(db, "supportMessages", msgId), {
+          reply: reply,
+          status: "replied",
+          repliedAt: serverTimestamp(),
+          repliedBy: adminData?.username || 'admin'
+        });
+        alert('✅ تم إرسال الرد');
+      } catch (e) {
+        alert('❌ فشل الإرسال: ' + e.message);
+      }
+    };
+    
+    // 📊 تحميل الإحصائيات
+    async function loadStats() {
+      try {
+        const usersSnap = await getDocs(collection(db, "users"));
+        const notifsSnap = await getDocs(collection(db, "notifications"));
+        const supportSnap = await getDocs(collection(db, "supportMessages"));
+        const chatSnap = await getDocs(collection(db, "groupChat"));
+        
+        document.getElementById('totalUsers').textContent = usersSnap.size - 1; // ناقص الأدمن
+        document.getElementById('totalNotifs').textContent = notifsSnap.size;
+        document.getElementById('totalSupport').textContent = supportSnap.size;
+        document.getElementById('totalChat').textContent = chatSnap.size;
+      } catch (e) {
+        console.error('Stats error:', e);
+      }
+    }
+    
+    // دالة مساعدة لتحديث إحصائية
+    async function updateStat(elementId) {
+      const snap = await getDocs(collection(db, "notifications"));
+      document.getElementById(elementId).textContent = snap.size;
+    }
+    
+    // 🔍 بحث في المستخدمين
+    document.getElementById('searchUser').oninput = (e) => {
+      const term = e.target.value.toLowerCase();
+      const rows = document.querySelectorAll('#usersTableBody tr');
+      
+      rows.forEach(row => {
+        const text = row.textContent.toLowerCase();
+        row.style.display = text.includes(term) ? '' : 'none';
+      });
+    };
+    
+    // 📩 تحميل وعرض رسائل المستخدمين للأدمن والرد عليها
+    function loadAdminChatMessages() {
+      console.log('📩 جاري تحميل رسائل المحادثة...');
+      const q = query(collection(db, "adminChat"), orderBy("createdAt", "desc"));
+      
+      onSnapshot(q, (snapshot) => {
+        const container = document.getElementById('adminChatList');
+        console.log('📬 عدد الرسائل:', snapshot.size);
+        
+        if (snapshot.empty) {
+          container.innerHTML = '<p class="empty-msg">✨ لا توجد رسائل جديدة من المستخدمين</p>';
+          return;
+        }
+        
+        container.innerHTML = '';
+        snapshot.forEach(docSnap => {
+          const msg = docSnap.data();
+          const time = msg.createdAt?.toDate?.() || new Date();
+          
+          container.innerHTML += `
+            <div class="support-card ${msg.status === 'replied' ? 'replied' : ''}">
+              <div class="support-header">
+                <div>
+                  <strong>${msg.userName}</strong>
+                  <small class="user-phone">📱 UID: ${msg.userId?.substring(0, 8)}...</small>
+                </div>
+                <small class="msg-time">${time.toLocaleString('ar-SA')}</small>
+              </div>
+              <p class="support-message">${msg.userMessage}</p>
+              
+              ${msg.status !== 'replied' ? `
+              <div class="reply-section">
+                <input type="text" id="adminReply-${docSnap.id}" placeholder="اكتب ردك للمستخدم...">
+                <button class="btn-sm" onclick="sendUserReply('${docSnap.id}', '${msg.userId}')">رد ✓</button>
+              </div>` : `
+              <div class="reply-show">
+                <small>✅ تم الرد:</small>
+                <p>${msg.adminReply}</p>
+              </div>`}
+            </div>
+          `;
+        });
+      }, (error) => {
+        console.error('❌ خطأ في تحميل المحادثة:', error);
+      });
+    }
+    
+    // دالة عالمية للرد على رسالة المستخدم
+    window.sendUserReply = async (msgId, userId) => {
+      const reply = document.getElementById(`adminReply-${msgId}`).value.trim();
+      if (!reply) {
+        alert('اكتب نص الرد أولاً');
+        return;
+      }
+      
+      try {
+        // تحديث رسالة المحادثة
+        await updateDoc(doc(db, "adminChat", msgId), {
+          adminReply: reply,
+          status: "replied",
+          repliedAt: serverTimestamp(),
+          repliedBy: adminData?.username || 'admin'
+        });
+        
+        // إرسال إشعار للمستخدم知道了 الرد
+        await addDoc(collection(db, "notifications"), {
+          targetUid: userId,
+          title: "📩 رد من الإدارة",
+          message: reply,
+          sentBy: adminData?.username || 'admin',
+          createdAt: serverTimestamp(),
+          read: false
+        });
+        
+        alert('✅ تم إرسال الرد للمستخدم!');
+      } catch (e) {
+        console.error('❌ فشل إرسال الرد:', e);
+        alert('❌ فشل الإرسال: ' + e.message);
+      }
+    };
+    
+    // تحميل أولي
+    loadUsers();
+  </script>
+</body>
+</html>
